@@ -1,59 +1,73 @@
-# Fix Export Excel — Points & Équipements
+# Modifications Export/Import — Points, Équipements & JSON
 
-## Problème
+## Résumé des changements
 
-L'export Excel d'un événement n'exportait que les points (coordonnées x/y), avec les colonnes "Obstacle Nom", "Obstacle Description", etc. toujours vides (valeurs hardcodées à `""` et `0.0`).
+### Fix Export Excel (`excel.rs`)
 
-Les équipements (barrières, blocs de béton, véhicules) ajoutés depuis le desktop n'étaient pas du tout exportés. De plus, la notification de succès affichait un chemin de fichier incorrect (celui calculé par le frontend, pas celui réellement choisi par l'utilisateur).
+**Problème** : seuls les points étaient exportés, les colonnes obstacles/équipements étaient vides.
 
-## Ce qui a changé
-
-### 1. `src/excel.rs` — Réécriture de l'export
-
-**Avant** : une seule feuille avec des colonnes obstacle vides.
-
-**Après** : le fichier Excel contient 2 feuilles :
+**Solution** : l'export produit un fichier à 2 feuilles :
 - **"Points"** : ID, Nom, X, Y, Commentaire, Type, Statut, Événement
-- **"Équipements"** : ID, Type, Description Type, Description, Quantité, Longueur/unité, Date Pose, Date Dépose, Nb Coordonnées, Coordonnées (lon,lat), Événement
+- **"Équipements"** : ID, Type, Description, Quantité, Longueur, Dates, Coordonnées
 
-La commande retourne désormais `Result<String, String>` (le chemin du fichier sauvegardé) au lieu de `Result<(), String>`, ce qui permet au frontend d'afficher le bon chemin dans la notification.
+La commande retourne le chemin réel choisi par l'utilisateur (corrige la notification).
 
-### 2. `src/types.rs` — Ajout de `ObstacleWithType` et champ `quantity`
+### Import/Export JSON (`json_io.rs`) — NOUVEAU
 
-- Ajout du struct `ObstacleWithType` pour lier un obstacle à son type (JOIN obstacle + obstacle_type).
-- Ajout du champ `obstacles: Vec<ObstacleWithType>` à `PointWithDetails` (avec `#[serde(default)]` pour rétrocompatibilité).
-- Ajout du champ `quantity: Option<i32>` à `EquipementComplet`.
+Module complet pour sauvegarder/restaurer un événement entier :
 
-### 3. `src/db/points.rs` — Requête obstacles ajoutée
+**Export** (`export_event_json`) :
+- Sérialise un événement complet en JSON (zones, parcours, points + photos + obstacles, intérêts, équipements + coordonnées, équipes + membres, types de référence).
+- Boîte de dialogue de sauvegarde avec nom de fichier basé sur le nom de l'événement.
 
-`retrieve_data_by_event` et `fetch_points` récupèrent maintenant les obstacles liés à chaque point via un `LEFT JOIN obstacle_type`.
+**Import** (`import_event_json`) :
+- Ouvre un fichier JSON et crée un nouvel événement `"(importé)"`.
+- Génère de nouveaux UUIDs pour toutes les entités (pas de collision d'IDs).
+- `INSERT OR IGNORE` sur les types de référence pour éviter les doublons.
+- Importe la totalité : zones, parcours, points (photos, obstacles), intérêts, équipements (coordonnées), équipes (personnes, membres).
 
-### 4. `src/db/equipements.rs` — Mapping de `quantity`
+### Modifications structurelles (`types.rs`)
 
-Le champ `quantity` est maintenant correctement extrait de la base et renvoyé dans `EquipementComplet`.
+- `ObstacleWithType` : struct pour lier obstacle + infos type (JOIN).
+- `PointWithDetails.obstacles` : vecteur d'obstacles par point.
+- `EquipementComplet.quantity` : champ quantité ajouté.
 
-### 5. `Frontend/Web/Dedale/src/components/Data.tsx` — Notification corrigée
+### Frontend (`Data.tsx`)
 
-- Le frontend utilise le chemin retourné par le backend (celui choisi par l'utilisateur) dans la notification toast.
-- Les paramètres inutiles (`dbUrl`, `excelPathStr`) ont été supprimés de l'appel invoke.
-- Si l'utilisateur annule la boîte de dialogue, aucune erreur n'est affichée.
+- Bouton **"Exporter en JSON"** (bleu) : exporte l'événement sélectionné.
+- Bouton **"Importer depuis JSON"** (violet) : importe un fichier JSON.
+- Notification corrigée : affiche le chemin réel du fichier sauvegardé.
+- Suppression des paramètres inutiles dans l'appel Excel.
 
-### 6. Autres fichiers touchés (compatibilité)
+### Autres fichiers impactés
 
-- `src/pdf.rs` : ajout `obstacles: vec![]` dans la construction de `PointWithDetails`.
-- `src/db/teams.rs` : ajout `quantity: None` dans la construction de `EquipementComplet`.
+| Fichier | Raison |
+|---------|--------|
+| `db/points.rs` | Requête obstacles ajoutée (LEFT JOIN obstacle_type) |
+| `db/equipements.rs` | Mapping du champ `quantity` |
+| `db/teams.rs` | Ajout `quantity: None` pour compatibilité struct |
+| `pdf.rs` | Ajout `obstacles: vec![]` pour compatibilité struct |
+| `lib.rs` | Enregistrement module `json_io` + commandes Tauri |
+
+## Format JSON exporté
+
+```json
+{
+  "version": "1.0.0",
+  "event": { "id", "name", "start_date", "end_date" },
+  "zones": [{ "id", "name", "color", "description", "geometry_json" }],
+  "parcours": [{ "id", "name", "color", "start_time", "speeds", "geometry_json" }],
+  "points": [{ "id", "x", "y", "name", "comment", "type", "status", "pictures", "obstacles" }],
+  "interests": [{ "id", "x", "y", "description" }],
+  "equipements": [{ "id", "type_id", "quantity", "length_per_unit", "dates", "coordinates" }],
+  "teams": [{ "id", "name", "members": [{ "id", "firstname", "lastname", "email", "phone" }] }],
+  "equipment_types": [{ "id", "name", "description" }],
+  "obstacle_types": [{ "id", "name", "description", "width", "length" }]
+}
+```
 
 ## Tests
 
-18 tests unitaires ajoutés dans `src/tests/excel_test.rs` couvrant :
-- Construction de `PointWithDetails` avec/sans obstacles
-- Logique de fallback (nom obstacle → nom type, largeur obstacle → largeur type)
-- Priorité des valeurs propres de l'obstacle sur celles du type
-- `EquipementComplet` : coordonnées, quantité, dates, type info, valeurs par défaut
-- Formatage des coordonnées pour l'Excel
-- Sérialisation/désérialisation JSON (rétrocompatibilité avec `#[serde(default)]`)
-- Cas limites : champs optionnels à None, obstacles multiples
-
-```bash
-cargo test tests::excel_test
-```
+121 tests passent (`cargo test`) dont :
+- 18 tests `excel_test` : structures, sérialisation, fallbacks
+- 9 tests `json_io_test` : sérialisation/désérialisation, roundtrip, import simulé, cas limites

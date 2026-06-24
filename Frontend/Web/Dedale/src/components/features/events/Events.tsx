@@ -354,6 +354,23 @@ function Events({ onEventClick, onEventsLoaded }: EventsProps) {
     }
   };
 
+  const handleImportJson = async () => {
+    try {
+      const newEventId = await invoke<string>("import_event_json");
+      toast.success("Événement importé avec succès !");
+      console.log("Événement importé:", newEventId);
+      await loadEvents();
+    } catch (err) {
+      const errMsg = String(err);
+      if (errMsg.includes("annulé")) {
+        // L'utilisateur a annulé la boîte de dialogue
+      } else {
+        console.error("Erreur import JSON:", err);
+        toast.error(`Erreur import JSON: ${errMsg}`);
+      }
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex justify-center items-center h-full p-8">
@@ -404,6 +421,13 @@ function Events({ onEventClick, onEventsLoaded }: EventsProps) {
         </div>
 
         <div className="flex items-center gap-3">
+          <button
+            onClick={handleImportJson}
+            className="px-5 py-2.5 rounded-xl font-medium shadow-md transition-all duration-200 flex items-center gap-2 transform active:scale-95 bg-white text-gray-700 border border-gray-200 hover:bg-gray-50"
+            title="Importer un événement depuis un fichier JSON"
+          >
+            <FontAwesomeIcon icon={faFileImport} /> Importer JSON
+          </button>
           <button
             onClick={() => setShowCreateForm(!showCreateForm)}
             className={`px-5 py-2.5 rounded-xl font-medium shadow-md transition-all duration-200 flex items-center gap-2 transform active:scale-95 ${

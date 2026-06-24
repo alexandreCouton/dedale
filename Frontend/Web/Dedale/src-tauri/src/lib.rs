@@ -4,6 +4,7 @@ use tauri::{Emitter, Manager};
 mod db;
 mod excel;
 mod geocoding;
+mod json_io;
 mod map;
 mod map_pdf;
 mod pdf;
@@ -51,6 +52,8 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .invoke_handler(tauri::generate_handler![
             excel::export_points_excel,
+            json_io::export_event_json,
+            json_io::import_event_json,
             pdf::create_pdf,
             pdf::create_team_mission_pdf,
             map::get_points,

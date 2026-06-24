@@ -12,7 +12,8 @@ import {
   faCheck,
   faSpinner,
   faServer,
-  //faFileImport,
+  faFileImport,
+  faFileExport,
   faDownload
 } from "@fortawesome/free-solid-svg-icons";
 import toast from 'react-hot-toast';
@@ -38,6 +39,8 @@ function Data({ selectedEventId: activeEventId }: DataProps) {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isPdfLoading, setIsPdfLoading] = useState<boolean>(false);
   const [isExcelLoading, setIsExcelLoading] = useState<boolean>(false);
+  const [isJsonExportLoading, setIsJsonExportLoading] = useState<boolean>(false);
+  const [isJsonImportLoading, setIsJsonImportLoading] = useState<boolean>(false);
   const [events, setEvents] = useState<Event[]>([]);
   const [selectedEventIds, setSelectedEventIds] = useState<Set<string>>(new Set());
   const [transferPhase, setTransferPhase] = useState<TransferPhase>("idle");
@@ -187,6 +190,51 @@ function Data({ selectedEventId: activeEventId }: DataProps) {
       setIsPdfLoading(false);
     }
   }, [activeEventId]);
+
+  // Fonction pour l'export JSON
+  const exportJson = useCallback(async () => {
+    if (!activeEventId) {
+      toast.error("Veuillez sélectionner un événement à exporter.");
+      return;
+    }
+    try {
+      setIsJsonExportLoading(true);
+      const savedPath = await invoke<string>("export_event_json", {
+        eventId: activeEventId,
+      });
+      toast.success(`Export JSON réussi : ${savedPath}`);
+    } catch (error) {
+      const errMsg = String(error);
+      if (errMsg.includes("annulé")) {
+        // L'utilisateur a annulé
+      } else {
+        console.error("Erreur export JSON:", error);
+        toast.error(`Erreur Export JSON: ${errMsg}`);
+      }
+    } finally {
+      setIsJsonExportLoading(false);
+    }
+  }, [activeEventId]);
+
+  // Fonction pour l'import JSON
+  const importJson = useCallback(async () => {
+    try {
+      setIsJsonImportLoading(true);
+      const newEventId = await invoke<string>("import_event_json");
+      toast.success(`Import JSON réussi ! Nouvel événement créé.`);
+      console.log("Nouvel événement importé:", newEventId);
+    } catch (error) {
+      const errMsg = String(error);
+      if (errMsg.includes("annulé")) {
+        // L'utilisateur a annulé
+      } else {
+        console.error("Erreur import JSON:", error);
+        toast.error(`Erreur Import JSON: ${errMsg}`);
+      }
+    } finally {
+      setIsJsonImportLoading(false);
+    }
+  }, []);
 
   // Fonction QR Code
   const qr_code = useCallback(async () => {
@@ -534,6 +582,40 @@ function Data({ selectedEventId: activeEventId }: DataProps) {
                   </div>
                 </div>
                 <FontAwesomeIcon icon={faCloudUploadAlt} className="text-gray-300 group-hover/btn:text-red-500" />
+              </button>
+
+              <button
+                onClick={exportJson}
+                disabled={isJsonExportLoading || !activeEventId}
+                className="w-full py-4 px-6 bg-white border border-gray-200 rounded-xl hover:border-blue-500 hover:bg-blue-50 transition-all group/btn flex items-center justify-between shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <div className="flex items-center gap-4">
+                  <div className="w-10 h-10 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center text-xl group-hover/btn:scale-110 transition-transform">
+                    <FontAwesomeIcon icon={isJsonExportLoading ? faSpinner : faFileExport} className={isJsonExportLoading ? "animate-spin" : ""} />
+                  </div>
+                  <div className="text-left">
+                    <p className="font-bold text-gray-900">{isJsonExportLoading ? "Export en cours..." : "Exporter en JSON"}</p>
+                    <p className="text-xs text-gray-500">Sauvegarde complète de l'événement</p>
+                  </div>
+                </div>
+                <FontAwesomeIcon icon={faDownload} className="text-gray-300 group-hover/btn:text-blue-500" />
+              </button>
+
+              <button
+                onClick={importJson}
+                disabled={isJsonImportLoading}
+                className="w-full py-4 px-6 bg-white border border-gray-200 rounded-xl hover:border-purple-500 hover:bg-purple-50 transition-all group/btn flex items-center justify-between shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <div className="flex items-center gap-4">
+                  <div className="w-10 h-10 rounded-lg bg-purple-100 text-purple-600 flex items-center justify-center text-xl group-hover/btn:scale-110 transition-transform">
+                    <FontAwesomeIcon icon={isJsonImportLoading ? faSpinner : faFileImport} className={isJsonImportLoading ? "animate-spin" : ""} />
+                  </div>
+                  <div className="text-left">
+                    <p className="font-bold text-gray-900">{isJsonImportLoading ? "Import en cours..." : "Importer depuis JSON"}</p>
+                    <p className="text-xs text-gray-500">Charger un événement depuis un fichier</p>
+                  </div>
+                </div>
+                <FontAwesomeIcon icon={faFileImport} className="text-gray-300 group-hover/btn:text-purple-500" />
               </button>
             </div>
           </div>
